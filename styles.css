@@ -279,3 +279,7 @@ input[readonly] { cursor: text; }
 :root[data-look="geel"] .stat { border-width: 3px; }
 :root[data-look="geel"] .pill.prog, :root[data-look="geel"] .btn.opt.right, :root[data-look="geel"] .btn.opt.wrong, :root[data-look="geel"] .hintline { color: #17120c; }
 :root[data-look="geel"] .btn.opt.right .optkey, :root[data-look="geel"] .btn.opt.wrong .optkey { border-color: #17120c; background: #fffdf5; color: #17120c; }
+
+/* taalknop NL/EN */
+.pill.lang b { font-weight: 500; opacity: .6; }
+.pill.lang b.on { font-weight: 800; opacity: 1; text-decoration: underline; }

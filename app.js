@@ -11,24 +11,22 @@ const LS_KEY = "schnitzellearning.v1";
 function migrate(s) {
   if (!s || !Array.isArray(s.lists)) return null;
   s.lists.forEach(l => {
-    if (!l.chapters) { l.chapters = [{ id: uid(), name: "Hoofdstuk 1", words: l.words || [] }]; delete l.words; }
+    if (!l.chapters) { l.chapters = [{ id: uid(), name: t("chapterN", 1), words: l.words || [] }]; delete l.words; }
     l.chapters.forEach(c => c.words.forEach(w => { w.box = w.box || 0; }));
   });
   s.stats = Object.assign({ xp: 0, streak: 0, best: 0, lastDay: "", answered: 0, correct: 0 }, s.stats || {});
   s.history = (s.history && typeof s.history === "object" && !Array.isArray(s.history)) ? s.history : {};
-  s.settings = Object.assign({ strict: false, sound: true, look: "teal" }, s.settings || {});
+  s.settings = Object.assign({ strict: false, sound: true, look: "teal", lang: "nl" }, s.settings || {});
   return s;
 }
 function seed() {
-  const w = (a, b) => ({ id: uid(), a, b, box: 0 });
+  const E = EXAMPLE[LANG] || EXAMPLE.nl, w = ([a, b]) => ({ id: uid(), a, b, box: 0 });
   return migrate({
     updatedAt: 0,
+    settings: { lang: LANG },
     lists: [{
-      id: uid(), name: "Frans", langA: "Nederlands", langB: "Frans", example: true,
-      chapters: [
-        { id: uid(), name: "Hoofdstuk 1: Dieren en school", words: [w("de hond", "le chien"), w("de kat", "le chat"), w("het huis", "la maison"), w("de school", "l'école"), w("de vriend", "l'ami"), w("de vriendin", "l'amie")] },
-        { id: uid(), name: "Hoofdstuk 2: Eten", words: [w("lekker", "délicieux"), w("de boterham", "la tartine"), w("het water", "l'eau"), w("de appel", "la pomme"), w("de kaas", "le fromage"), w("het ontbijt", "le petit déjeuner")] }
-      ]
+      id: uid(), name: E.name, langA: E.langA, langB: E.langB, example: true,
+      chapters: E.chapters.map(c => ({ id: uid(), name: c.name, words: c.words.map(w) }))
     }]
   });
 }
@@ -54,7 +52,37 @@ function fromLegacy() {
 let state = null;
 try { state = migrate(JSON.parse(localStorage.getItem(LS_KEY) || "null")); } catch (e) { state = null; }
 if (!state) { try { state = fromLegacy(); } catch (e) { state = null; } }
-if (!state) state = seed();
+if (!state) { LANG = detectLang(); state = seed(); }
+LANG = state.settings.lang === "en" ? "en" : "nl";
+
+function applyLang() {
+  document.documentElement.lang = LANG;
+  const m = document.querySelector('meta[name="description"]'); if (m) m.content = t("metaDesc");
+}
+applyLang();
+/* De voorbeeldlijst wisselt mee van taal, zolang je er zelf niets aan veranderd hebt */
+function retranslateExample(from, to) {
+  const A = EXAMPLE[from], B = EXAMPLE[to];
+  state.lists.forEach(l => {
+    if (!l.example || l.chapters.length !== A.chapters.length) return;
+    if (l.name === A.name) l.name = B.name;
+    if (l.langA === A.langA) l.langA = B.langA;
+    if (l.langB === A.langB) l.langB = B.langB;
+    l.chapters.forEach((c, i) => {
+      if (c.name === A.chapters[i].name) c.name = B.chapters[i].name;
+      const map = new Map(A.chapters[i].words.map((p, j) => [p[0] + "\u0000" + p[1], B.chapters[i].words[j]]));
+      c.words.forEach(w => { const n = map.get(w.a + "\u0000" + w.b); if (n) { w.a = n[0]; w.b = n[1]; } });
+    });
+  });
+}
+function switchLang(to) {
+  const from = LANG; if (to === from) return;
+  LANG = to; state.settings.lang = to;
+  retranslateExample(from, to);
+  if (draft.langA === EXAMPLE[from].langA) draft.langA = EXAMPLE[to].langA;
+  backupMsg = ""; shareMsg = "";
+  applyLang(); save(); render();
+}
 
 /* Look: "teal" (rustig) of "geel" (stickers). De keuze staat in de instellingen en geldt direct. */
 const LOOKS = {
@@ -70,7 +98,6 @@ function applyLook() {
 }
 applyLook();
 
-const syncLabel = "Opgeslagen op dit apparaat";
 function save() {
   state.updatedAt = Date.now();
   try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) {}
@@ -82,13 +109,13 @@ const wordTotal = s => s.lists.reduce((n, l) => n + l.chapters.reduce((m, c) => 
 function backupPanel() {
   const pr = pendingRestore;
   const confirmRow = pr
-    ? `<div class="preview"><b>Back-up gevonden:</b> ${pr.lists.length} ${pr.lists.length === 1 ? "lijst" : "lijsten"} met ${wordTotal(pr)} woordjes. Dit vervangt alles wat nu op dit apparaat staat.
-        <div class="row" style="margin-top:8px"><button class="btn primary small" data-act="dorestore">Ja, zet terug</button><button class="btn small" data-act="cancelrestore">Nee</button></div></div>`
+    ? `<div class="preview">${t("backupFound", pr.lists.length, wordTotal(pr))}
+        <div class="row" style="margin-top:8px"><button class="btn primary small" data-act="dorestore">${t("backupYes")}</button><button class="btn small" data-act="cancelrestore">${t("no")}</button></div></div>`
     : "";
   return `<section class="sticker panel">
-      <h2>Back-up</h2>
-      <p class="hint">Je woordjes staan alleen op dit apparaat. Maak af en toe een back-up, of zet er een terug (ook handig om woordjes naar een ander apparaat te verhuizen).</p>
-      <div class="row" style="align-items:center"><button class="btn" data-act="export">Back-up opslaan</button><button class="btn" data-act="restore">Back-up terugzetten</button></div>
+      <h2>${t("backupTitle")}</h2>
+      <p class="hint">${t("backupText")}</p>
+      <div class="row" style="align-items:center"><button class="btn" data-act="export">${t("backupSave")}</button><button class="btn" data-act="restore">${t("backupRestore")}</button></div>
       <input type="file" id="restore" accept="application/json,.json" hidden>
       ${backupMsg ? `<div class="hint" role="status">${esc(backupMsg)}</div>` : ""}${confirmRow}
     </section>`;
@@ -100,7 +127,7 @@ function exportBackup() {
   a.href = url; a.download = "schnitzel-learning-backup-" + dayKey() + ".json";
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
-  backupMsg = "Back-up opgeslagen in je downloads.";
+  backupMsg = t("backupSaved");
 }
 function readBackupFile(file) {
   const reader = new FileReader();
@@ -109,10 +136,10 @@ function readBackupFile(file) {
       const parsed = migrate(JSON.parse(reader.result));
       if (!parsed || !parsed.lists.length) throw new Error("leeg");
       pendingRestore = parsed; backupMsg = "";
-    } catch (e) { pendingRestore = null; backupMsg = "Dit bestand is geen geldige back-up van Schnitzel Learning."; }
+    } catch (e) { pendingRestore = null; backupMsg = t("backupBad"); }
     render();
   };
-  reader.onerror = () => { backupMsg = "Het bestand kon niet gelezen worden."; render(); };
+  reader.onerror = () => { backupMsg = t("fileUnreadable"); render(); };
   reader.readAsText(file);
 }
 
@@ -160,10 +187,10 @@ function sanitizeShared(o) {
       if (words >= 5000) break;
       if (Array.isArray(p) && str(p[0], 200) && str(p[1], 200)) { ws.push([str(p[0], 200), str(p[1], 200)]); words++; }
     }
-    if (ws.length) chapters.push({ n: str(c.naam, 80) || "Hoofdstuk " + (chapters.length + 1), w: ws });
+    if (ws.length) chapters.push({ n: str(c.naam, 80) || t("chapterN", chapters.length + 1), w: ws });
   }
   if (!chapters.length) return null;
-  return { name: str(o.naam, 60) || "Gedeelde lijst", langA: str(o.taal1, 30) || "Taal 1", langB: str(o.taal2, 30) || "Taal 2", chapters };
+  return { name: str(o.naam, 60) || t("sharedList"), langA: str(o.taal1, 30) || t("language1"), langB: str(o.taal2, 30) || t("language2"), chapters };
 }
 async function receiveShare(code) {
   try {
@@ -172,7 +199,7 @@ async function receiveShare(code) {
     pendingShare = obj; shareMsg = ""; view = { name: "share" }; return true;
   } catch (e) {
     pendingShare = null; if (view.name === "share") view = { name: "home" };
-    shareMsg = e && e.message === "nocompress" ? "Deze link kan in deze browser niet geopend worden. Vraag om een bestand." : "Deze link of code is niet geldig.";
+    shareMsg = e && e.message === "nocompress" ? t("shareNoCompress") : t("shareBadLink");
     return false;
   }
 }
@@ -183,46 +210,46 @@ async function handleHash() {
   render();
 }
 function readShareFile(file) {
-  if (file.size > 2e6) { shareMsg = "Dit bestand is te groot voor een lijst."; render(); return; }
+  if (file.size > 2e6) { shareMsg = t("fileTooBig"); render(); return; }
   const reader = new FileReader();
   reader.onload = () => {
     try {
       const obj = sanitizeShared(JSON.parse(reader.result)); if (!obj) throw new Error("leeg");
       pendingShare = obj; shareMsg = ""; view = { name: "share" };
-    } catch (e) { shareMsg = "Dit bestand is geen gedeelde lijst van Schnitzel Learning."; }
+    } catch (e) { shareMsg = t("notShareFile"); }
     render();
   };
-  reader.onerror = () => { shareMsg = "Het bestand kon niet gelezen worden."; render(); };
+  reader.onerror = () => { shareMsg = t("fileUnreadable"); render(); };
   reader.readAsText(file);
 }
 function shareSave(l) {
   const blob = new Blob([JSON.stringify(listToShare(l), null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob), a = document.createElement("a");
-  a.href = url; a.download = "schnitzel-lijst-" + (l.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "lijst") + ".json";
+  a.href = url; a.download = t("fileNamePrefix") + (l.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || t("fileNameFallback")) + ".json";
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
-  shareMsg = "Bestand opgeslagen in je downloads. Stuur het naar een klasgenoot.";
+  shareMsg = t("shareSaved");
 }
 async function shareLink(l) {
   shareUrl = "";
-  if (location.protocol === "file:") { shareMsg = "Een link werkt alleen vanaf de echte website. Gebruik 'Bestand opslaan'."; render(); return; }
+  if (location.protocol === "file:") { shareMsg = t("shareFileOnly"); render(); return; }
   const url = location.origin + location.pathname + "#deel=" + await encodeShare(listToShare(l));
-  if (url.length > 8000) { shareMsg = "Deze lijst is te groot voor een link. Gebruik 'Bestand opslaan'."; render(); return; }
+  if (url.length > 8000) { shareMsg = t("shareTooLong"); render(); return; }
   shareUrl = url;
   if (navigator.share) {
-    try { await navigator.share({ title: "Schnitzel Learning: " + l.name, url }); shareMsg = "Gedeeld."; render(); return; }
+    try { await navigator.share({ title: "Schnitzel Learning: " + l.name, url }); shareMsg = t("shared"); render(); return; }
     catch (e) { if (e && e.name === "AbortError") { shareMsg = ""; render(); return; } }
   }
-  try { await navigator.clipboard.writeText(url); shareMsg = "Link gekopieerd. Plak hem in een bericht."; }
-  catch (e) { shareMsg = "Kopieer de link hieronder zelf."; }
+  try { await navigator.clipboard.writeText(url); shareMsg = t("linkCopied"); }
+  catch (e) { shareMsg = t("copyYourself"); }
   render();
 }
 function receivePanel() {
   return `<section class="sticker panel">
-      <h2>Lijst ontvangen</h2>
-      <p class="hint">Heeft een klasgenoot een lijst gedeeld? Plak hier de link of de code, of kies het bestand.</p>
-      <div class="row" style="align-items:flex-end"><div class="field"><label class="lbl" for="sharein">Link of code</label><input type="text" id="sharein" placeholder="https://…#deel=…" autocomplete="off" autocapitalize="off" spellcheck="false"></div><button class="btn" data-act="sharepaste">Bekijken</button></div>
-      <div><button class="btn" data-act="sharefile">Bestand kiezen</button></div>
+      <h2>${t("receiveTitle")}</h2>
+      <p class="hint">${t("receiveText")}</p>
+      <div class="row" style="align-items:flex-end"><div class="field"><label class="lbl" for="sharein">${t("linkOrCode")}</label><input type="text" id="sharein" placeholder="https://…#deel=…" autocomplete="off" autocapitalize="off" spellcheck="false"></div><button class="btn" data-act="sharepaste">${t("view")}</button></div>
+      <div><button class="btn" data-act="sharefile">${t("chooseFile")}</button></div>
       <input type="file" id="sharefileinput" accept="application/json,.json" hidden>
       ${shareMsg ? `<div class="hint" role="status">${esc(shareMsg)}</div>` : ""}
     </section>`;
@@ -231,21 +258,20 @@ function renderShare() {
   const p = pendingShare; if (!p) { view = { name: "home" }; return renderHome(); }
   const n = p.chapters.reduce((a, c) => a + c.w.length, 0), first = p.chapters[0].w[0];
   return shell(`
-    <button class="linkbtn backlink" data-act="sharecancel">← Terug</button>
-    <div class="pagehead"><h1>Lijst ontvangen</h1><div class="pair">Kijk even of dit klopt en voeg de lijst toe.</div></div>
+    <button class="linkbtn backlink" data-act="sharecancel">${t("back")}</button>
+    <div class="pagehead"><h1>${t("receiveTitle")}</h1><div class="pair">${t("reviewText")}</div></div>
     <section class="sticker panel">
       <h2>${esc(p.name)}</h2>
-      <div class="pair" style="font-weight:600">${esc(p.langA)} ⇄ ${esc(p.langB)} · ${p.chapters.length} ${p.chapters.length === 1 ? "hoofdstuk" : "hoofdstukken"} · ${n} woordjes</div>
-      <ul class="misslist">${p.chapters.slice(0, 8).map(c => `<li><b>${esc(c.n)}</b><span>${c.w.length} woordjes</span></li>`).join("")}${p.chapters.length > 8 ? `<li><b>…</b><span>nog ${p.chapters.length - 8} hoofdstukken</span></li>` : ""}</ul>
-      <p class="hint">Voorbeeld: ${esc(first[0])} → ${esc(first[1])}</p>
-      <div class="row"><button class="btn primary" data-act="shareadd">Toevoegen aan mijn lijsten</button><button class="btn" data-act="sharecancel">Annuleren</button></div>
+      <div class="pair" style="font-weight:600">${esc(p.langA)} ⇄ ${esc(p.langB)} · ${t("nChapter", p.chapters.length)} · ${t("nWord", n)}</div>
+      <ul class="misslist">${p.chapters.slice(0, 8).map(c => `<li><b>${esc(c.n)}</b><span>${t("nWord", c.w.length)}</span></li>`).join("")}${p.chapters.length > 8 ? `<li><b>…</b><span>${t("nMoreChapters", p.chapters.length - 8)}</span></li>` : ""}</ul>
+      <p class="hint">${t("exampleColon")} ${esc(first[0])} → ${esc(first[1])}</p>
+      <div class="row"><button class="btn primary" data-act="shareadd">${t("addToMine")}</button><button class="btn" data-act="sharecancel">${t("cancel")}</button></div>
     </section>`);
 }
 
 /* ---------- spel: xp, level, streak ---------- */
-const TITLES = ["Broodkruimel", "Kotelet", "Panko-pro", "Gouden korst", "Schnitzelmeester", "Wiener-legende"];
 const levelOf = xp => Math.max(1, Math.floor((1 + Math.sqrt(1 + xp / 12.5)) / 2));
-const titleOf = l => TITLES[Math.min(TITLES.length - 1, Math.floor((l - 1) / 2))];
+const titleOf = l => { const T = t("titles"); return T[Math.min(T.length - 1, Math.floor((l - 1) / 2))]; };
 function levelInfo() {
   const xp = state.stats.xp, L = levelOf(xp), base = 50 * L * (L - 1), next = 50 * L * (L + 1);
   return { L, xp, base, next, pct: Math.round(((xp - base) / (next - base)) * 100), title: titleOf(L) };
@@ -356,17 +382,10 @@ const listWords = l => l.chapters.flatMap(c => c.words);
 const mastery = words => words.length ? Math.round(words.reduce((a, w) => a + (w.box || 0), 0) / (3 * words.length) * 100) : 0;
 let view = { name: "home" };
 let session = null;
-let draft = { name: "", langA: "Nederlands", langB: "", chName: "", paste: "" };
+let draft = { name: "", langA: EXAMPLE[LANG].langA, langB: "", chName: "", paste: "" };
 
 /* ---------- hints, meerkeuze en soort vraag ---------- */
 const HINT_COST = 3;
-const MODE_HINTS = {
-  type: "Typ het antwoord. Een hint laat een letter extra zien en kost 3 XP.",
-  cards: "Draai het kaartje om en geef aan of je het wist.",
-  choice: "Kies het juiste antwoord uit vier opties.",
-  spell: "Bekijk het woord, verberg het en typ het uit je hoofd. Wordt streng nagekeken, ook accenten.",
-  learn: "Nieuwe woorden eerst met meerkeuze, daarna typen met de eerste letter, daarna zonder hulp. Fout? Dan komt het woord snel terug. Je stopt pas als alles geleerd is."
-};
 const isLetter = ch => /[\p{L}\p{N}]/u.test(ch);
 const letterCount = str => [...str].filter(isLetter).length;
 function hintText(answer, n) {
@@ -383,7 +402,6 @@ function optsFor(s, it) {
   if (s.optsItem !== it) { s.optsItem = it; s.optsData = makeOptions(it, s.listId); }
   return s.optsData;
 }
-const stageLabel = box => ["nieuw", "met hulp", "zonder hulp"][Math.min(box || 0, 2)];
 function kindOf(s, it) {
   const wantsChoice = s.mode === "choice" || (s.mode === "learn" && (it.w.box || 0) === 0);
   if (wantsChoice) return optsFor(s, it).opts.length >= 2 ? "choice" : "type";
@@ -394,17 +412,18 @@ const LOGO = `<svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path d="
 const FLAME = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-2 1-3 2-4 0 2 1 3 2 3 0-4-1-7 2-11z" fill="#E06D3B" stroke="#1A1A1A" stroke-width="2" stroke-linejoin="round"/></svg>`;
 
 function shell(inner) {
-  const li = levelInfo(), sk = currentStreak();
+  const li = levelInfo(), sk = currentStreak(), lk = LOOKS[state.settings.look] ? state.settings.look : "teal";
   return `<div class="top">
-    <button class="brand" data-act="home" aria-label="Naar het beginscherm">${LOGO}<span class="brand-name">Schnitzel<span>Learning</span></span></button>
+    <button class="brand" data-act="home" aria-label="${t("brandAria")}">${LOGO}<span class="brand-name">Schnitzel<span>Learning</span></span></button>
     <div class="chips">
-      <span class="pill fire" title="Dagen op rij geoefend">${FLAME}${sk}</span>
-      <span class="pill lvl" title="Je level">Lv ${li.L}</span>
-      <button class="pill snd" data-act="look" title="Wissel van look">Look: ${(LOOKS[state.settings.look] || LOOKS.teal).name}</button>
-      <button class="pill prog" data-act="progress">Voortgang</button>
-      <button class="pill snd" data-act="sound" aria-pressed="${state.settings.sound}">Geluid ${state.settings.sound ? "aan" : "uit"}</button>
+      <span class="pill fire" title="${t("streakTitle")}">${FLAME}${sk}</span>
+      <span class="pill lvl" title="${t("levelTitle")}">Lv ${li.L}</span>
+      <button class="pill snd" data-act="look" title="${t("lookTitle")}">Look: ${t("look_" + lk)}</button>
+      <button class="pill prog" data-act="progress">${t("progress")}</button>
+      <button class="pill snd" data-act="sound" aria-pressed="${state.settings.sound}">${state.settings.sound ? t("soundOn") : t("soundOff")}</button>
+      <button class="pill snd lang" data-act="lang" title="${t("langTitle")}" aria-label="${t("langTitle")}"><b class="${LANG === "nl" ? "on" : ""}">NL</b>/<b class="${LANG === "en" ? "on" : ""}">EN</b></button>
     </div></div>${inner}
-    <div class="hint" id="sync" style="text-align:center">${esc(syncLabel)}</div>`;
+    <div class="hint" id="sync" style="text-align:center">${esc(t("saved"))}</div>`;
 }
 
 /* ---------- beginscherm ---------- */
@@ -413,31 +432,31 @@ function renderHome() {
   const cards = state.lists.map((l, i) => {
     const ws = listWords(l);
     return `<div class="sticker subject k${i % 5}">
-      ${l.example ? '<span class="tag">Voorbeeld</span>' : ""}
+      ${l.example ? `<span class="tag">${t("example")}</span>` : ""}
       <h3>${esc(l.name)}</h3>
       <div class="pair">${esc(l.langA)} ⇄ ${esc(l.langB)}</div>
-      <div class="meta">${l.chapters.length} ${l.chapters.length === 1 ? "hoofdstuk" : "hoofdstukken"} · ${ws.length} woordjes</div>
-      <div><div class="xpline"><span>Beheerst</span><span>${mastery(ws)}%</span></div><div class="bar slim"><i style="width:${mastery(ws)}%"></i></div></div>
-      <div class="actions"><button class="btn" data-act="open" data-id="${l.id}">Open</button></div>
+      <div class="meta">${t("nChapter", l.chapters.length)} · ${t("nWord", ws.length)}</div>
+      <div><div class="xpline"><span>${t("mastered")}</span><span>${mastery(ws)}%</span></div><div class="bar slim"><i style="width:${mastery(ws)}%"></i></div></div>
+      <div class="actions"><button class="btn" data-act="open" data-id="${l.id}">${t("open")}</button></div>
     </div>`;
   }).join("");
   return shell(`
-    <div class="hero"><h1>Klaar voor een knapperige ronde?</h1><p>${sk > 1 ? `Je zit op ${sk} dagen op rij. Hou het vast!` : "Oefen vandaag en start je streak."}</p></div>
+    <div class="hero"><h1>${t("heroTitle")}</h1><p>${sk > 1 ? t("heroStreak", sk) : t("heroStart")}</p></div>
     <div class="sticker levelcard">
-      <div class="lbl">Je level</div>
-      <h2>Level ${li.L} · ${esc(li.title)}</h2>
+      <div class="lbl">${t("yourLevel")}</div>
+      <h2>${t("levelLine", li.L, esc(li.title))}</h2>
       <div class="bar" role="progressbar" aria-valuenow="${li.pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${li.pct}%"></i></div>
-      <div class="xpline"><span>${li.xp} XP</span><span>nog ${li.next - li.xp} XP tot level ${li.L + 1}</span></div>
+      <div class="xpline"><span>${li.xp} XP</span><span>${t("xpToNext", li.next - li.xp, li.L + 1)}</span></div>
     </div>
-    <div class="subjects">${cards || '<div class="empty sticker">Nog geen lijsten. Maak hieronder je eerste.</div>'}</div>
+    <div class="subjects">${cards || `<div class="empty sticker">${t("noLists")}</div>`}</div>
     <form class="sticker panel" id="newlist" autocomplete="off">
-      <h2>Nieuwe lijst</h2>
+      <h2>${t("newList")}</h2>
       <div class="row">
-        <div class="field" style="flex-basis:100%"><label class="lbl" for="nl-name">Naam (bijv. het vak)</label><input type="text" id="nl-name" placeholder="Frans" value="${esc(draft.name)}" required></div>
-        <div class="field"><label class="lbl" for="nl-a">Taal 1</label><input type="text" id="nl-a" value="${esc(draft.langA)}" required></div>
-        <div class="field"><label class="lbl" for="nl-b">Taal 2</label><input type="text" id="nl-b" placeholder="Frans" value="${esc(draft.langB)}" required></div>
+        <div class="field" style="flex-basis:100%"><label class="lbl" for="nl-name">${t("nameHint")}</label><input type="text" id="nl-name" placeholder="${t("french")}" value="${esc(draft.name)}" required></div>
+        <div class="field"><label class="lbl" for="nl-a">${t("language1")}</label><input type="text" id="nl-a" value="${esc(draft.langA)}" required></div>
+        <div class="field"><label class="lbl" for="nl-b">${t("language2")}</label><input type="text" id="nl-b" placeholder="${t("french")}" value="${esc(draft.langB)}" required></div>
       </div>
-      <div><button class="btn primary" type="submit">Lijst maken</button></div>
+      <div><button class="btn primary" type="submit">${t("createList")}</button></div>
     </form>${receivePanel()}${backupPanel()}`);
 }
 
@@ -468,11 +487,11 @@ function poolItems(l, p) {
 const pasted = () => parsePaste(draft.paste || "").map(p => draft.swap ? [p[1], p[0]] : p);
 function pasteBox() {
   const l = getList(view.id), parsed = pasted();
-  const swapUi = `<label class="choice"><input type="checkbox" id="pswap" ${draft.swap ? "checked" : ""}><span>Kolommen omwisselen: links staat het ${esc(l.langB)}</span></label>`;
+  const swapUi = `<label class="choice"><input type="checkbox" id="pswap" ${draft.swap ? "checked" : ""}><span>${t("swapUi", esc(l.langB))}</span></label>`;
   const pv = parsed.length
-    ? `<div class="preview"><b>${parsed.length} woordjes herkend.</b> Voorbeeld:<ul>${parsed.slice(0, 3).map(p => `<li>${esc(p[0])} → ${esc(p[1])}</li>`).join("")}</ul></div>`
-    : (draft.paste ? '<div class="preview err">Ik vind hier geen woordjes in. Zet per regel een woordje met de vertaling erachter, of zet ze om en om onder elkaar.</div>' : "");
-  return `${swapUi}${pv}<div><button class="btn primary" data-act="import" ${parsed.length ? "" : "disabled"}>Importeer ${parsed.length || ""} woordjes</button></div>`;
+    ? `<div class="preview">${t("pasteFound", parsed.length)}<ul>${parsed.slice(0, 3).map(p => `<li>${esc(p[0])} → ${esc(p[1])}</li>`).join("")}</ul></div>`
+    : (draft.paste ? `<div class="preview err">${t("pasteNone")}</div>` : "");
+  return `${swapUi}${pv}<div><button class="btn primary" data-act="import" ${parsed.length ? "" : "disabled"}>${t("importN", parsed.length)}</button></div>`;
 }
 function renderList() {
   const l = getList(view.id); if (!l) { view = { name: "home" }; return renderHome(); }
@@ -488,81 +507,82 @@ function renderList() {
       <div class="wordrow" data-w="${w.id}">
         <input type="text" data-edit="a" value="${esc(w.a)}" aria-label="${esc(l.langA)}">
         <input type="text" data-edit="b" value="${esc(w.b)}" aria-label="${esc(l.langB)}">
-        <span class="pips" title="Beheersing" aria-label="Beheersing ${w.box || 0} van 3">${[0, 1, 2].map(i => `<i class="${(w.box || 0) > i ? "on" : ""}"></i>`).join("")}</span>
-        <button class="x" data-act="delword" data-w="${w.id}" aria-label="Verwijder woordje">×</button>
+        <span class="pips" title="${t("mastery")}" aria-label="${t("masteryAria", w.box || 0)}">${[0, 1, 2].map(i => `<i class="${(w.box || 0) > i ? "on" : ""}"></i>`).join("")}</span>
+        <button class="x" data-act="delword" data-w="${w.id}" aria-label="${t("deleteWord")}">×</button>
       </div>`).join("");
     const body = !open ? "" : `<div class="cbody">
-      <div><h4>Woordje toevoegen</h4>
+      <div><h4>${t("addWord")}</h4>
         <form class="row" id="addword" autocomplete="off" style="margin-top:8px">
           <div class="field"><label class="lbl" for="aw-a">${esc(l.langA)}</label><input type="text" id="aw-a" required></div>
           <div class="field"><label class="lbl" for="aw-b">${esc(l.langB)}</label><input type="text" id="aw-b" required></div>
-          <button class="btn primary" type="submit">Toevoegen</button>
+          <button class="btn primary" type="submit">${t("add")}</button>
         </form>
-        <p class="hint" style="margin-top:6px">Meerdere goede antwoorden? Zet er een komma tussen, bijv. “mooi, knap”.</p></div>
-      <div><h4>Plakken uit Studygo</h4>
-        <p class="hint" style="margin:4px 0 8px">Kopieer de woordjes op Studygo (Ctrl+C of Cmd+C) en plak ze hier. Ook “woord - vertaling” of “woord = vertaling” per regel werkt.</p>
-        <textarea id="paste" aria-label="Woordjes plakken" placeholder="de hond&#9;le chien&#10;de kat&#9;le chat">${esc(draft.paste || "")}</textarea>
+        <p class="hint" style="margin-top:6px">${t("multiAnswers")}</p></div>
+      <div><h4>${t("pasteTitle")}</h4>
+        <p class="hint" style="margin:4px 0 8px">${t("pasteText")}</p>
+        <textarea id="paste" aria-label="${t("pasteAria")}" placeholder="${t("pastePlaceholder")}">${esc(draft.paste || "")}</textarea>
         <div id="pastebox" style="display:flex;flex-direction:column;gap:10px;margin-top:10px">${pasteBox()}</div></div>
-      <div><h4>Woordjes (${c.words.length})</h4>
-        ${c.words.length ? `<div style="margin-top:8px"><div class="wordhead"><span class="lbl">${esc(l.langA)}</span><span class="lbl">${esc(l.langB)}</span><span class="lbl" style="width:42px">Score</span><span style="width:36px"></span></div>${rows}</div>` : '<div class="empty">Nog geen woordjes in dit hoofdstuk.</div>'}</div>
-      <div><h4>Dit hoofdstuk</h4>
-        <div class="row" style="margin-top:8px"><div class="field"><label class="lbl" for="cn">Naam</label><input type="text" id="cn" value="${esc(c.name)}"></div>
+      <div><h4>${t("wordsTitle", c.words.length)}</h4>
+        ${c.words.length ? `<div style="margin-top:8px"><div class="wordhead"><span class="lbl">${esc(l.langA)}</span><span class="lbl">${esc(l.langB)}</span><span class="lbl" style="width:42px">${t("score")}</span><span style="width:36px"></span></div>${rows}</div>` : `<div class="empty">${t("noWordsInChapter")}</div>`}</div>
+      <div><h4>${t("thisChapter")}</h4>
+        <div class="row" style="margin-top:8px"><div class="field"><label class="lbl" for="cn">${t("name")}</label><input type="text" id="cn" value="${esc(c.name)}"></div>
         ${view.confirm === c.id
-          ? `<button class="btn primary small" data-act="delch" data-ch="${c.id}">Ja, verwijder</button><button class="btn small" data-act="cancelconf">Nee</button>`
-          : `<button class="btn small" data-act="askdelch" data-ch="${c.id}">Verwijderen</button>`}
-        <button class="btn small" data-act="swapch" data-ch="${c.id}" title="Zet ${esc(l.langA)} en ${esc(l.langB)} van alle woordjes in dit hoofdstuk om">Kolommen omwisselen</button></div></div>
+          ? `<button class="btn primary small" data-act="delch" data-ch="${c.id}">${t("yesDelete")}</button><button class="btn small" data-act="cancelconf">${t("no")}</button>`
+          : `<button class="btn small" data-act="askdelch" data-ch="${c.id}">${t("delete")}</button>`}
+        <button class="btn small" data-act="swapch" data-ch="${c.id}" title="${t("swapTitle", esc(l.langA), esc(l.langB))}">${t("swapColumns")}</button></div></div>
     </div>`;
     return `<div class="sticker chapter ${open ? "open" : ""}">
       <div class="chead">
         <button class="tog" data-act="toggle" data-ch="${c.id}" aria-expanded="${open}">
           <h3><span class="caret">▶</span>${esc(c.name)}</h3>
-          <div class="cmeta"><span>${c.words.length} woordjes</span><div class="bar slim green"><i style="width:${mastery(c.words)}%"></i></div><span>${mastery(c.words)}%</span></div>
+          <div class="cmeta"><span>${t("nWord", c.words.length)}</span><div class="bar slim green"><i style="width:${mastery(c.words)}%"></i></div><span>${mastery(c.words)}%</span></div>
         </button>
-        <button class="btn good small" data-act="startch" data-ch="${c.id}" ${c.words.length ? "" : "disabled"}>Oefen dit</button>
+        <button class="btn good small" data-act="startch" data-ch="${c.id}" ${c.words.length ? "" : "disabled"}>${t("practiseThis")}</button>
       </div>${body}</div>`;
   }).join("");
 
+  const dirLabel = p.dir === "ab" ? `${esc(l.langA)} → ${esc(l.langB)}` : p.dir === "ba" ? `${esc(l.langB)} → ${esc(l.langA)}` : t("startMixed");
   return shell(`
-    <button class="linkbtn backlink" data-act="home">← Alle lijsten</button>
-    <div class="pagehead"><h1>${esc(l.name)}</h1><div class="pair">${esc(l.langA)} ⇄ ${esc(l.langB)} · ${listWords(l).length} woordjes · ${mastery(listWords(l))}% beheerst</div></div>
+    <button class="linkbtn backlink" data-act="home">${t("allLists")}</button>
+    <div class="pagehead"><h1>${esc(l.name)}</h1><div class="pair">${t("listHead", esc(l.langA), esc(l.langB), listWords(l).length, mastery(listWords(l)))}</div></div>
 
     <section class="sticker panel">
-      <h2>Oefenen</h2>
-      <div><div class="lbl" style="margin-bottom:6px">Hoofdstukken</div><div class="choices">${chips || '<span class="hint">Maak eerst een hoofdstuk.</span>'}</div></div>
-      <div><div class="lbl" style="margin-bottom:6px">Richting</div><div class="choices">
-        ${radio("dir", "ab", `${esc(l.langA)} → ${esc(l.langB)}`, p.dir)}${radio("dir", "ba", `${esc(l.langB)} → ${esc(l.langA)}`, p.dir)}${radio("dir", "both", "Door elkaar", p.dir)}</div></div>
-      <div><div class="lbl" style="margin-bottom:6px">Manier</div><div class="choices">
-        ${radio("mode", "type", "Typen", p.mode)}${radio("mode", "cards", "Kaartjes", p.mode)}${radio("mode", "choice", "Meerkeuze", p.mode)}${radio("mode", "spell", "Spelling", p.mode)}${radio("mode", "learn", "Learn", p.mode)}</div>
-        <p class="hint" style="margin-top:8px">${esc(MODE_HINTS[p.mode] || "")}</p></div>
+      <h2>${t("practise")}</h2>
+      <div><div class="lbl" style="margin-bottom:6px">${t("chapters")}</div><div class="choices">${chips || `<span class="hint">${t("createChapterFirst")}</span>`}</div></div>
+      <div><div class="lbl" style="margin-bottom:6px">${t("direction")}</div><div class="choices">
+        ${radio("dir", "ab", `${esc(l.langA)} → ${esc(l.langB)}`, p.dir)}${radio("dir", "ba", `${esc(l.langB)} → ${esc(l.langA)}`, p.dir)}${radio("dir", "both", t("mixed"), p.dir)}</div></div>
+      <div><div class="lbl" style="margin-bottom:6px">${t("mode")}</div><div class="choices">
+        ${["type", "cards", "choice", "spell", "learn"].map(m => radio("mode", m, t("mode_" + m), p.mode)).join("")}</div>
+        <p class="hint" style="margin-top:8px">${esc(t("hint_" + p.mode))}</p></div>
       <div class="choices">
-        <label class="choice"><input type="checkbox" id="weak" ${p.weak ? "checked" : ""}><span>Alleen woordjes die ik nog niet beheers</span></label>
-        <label class="choice"><input type="checkbox" id="strict" ${state.settings.strict ? "checked" : ""}><span>Streng nakijken</span></label>
+        <label class="choice"><input type="checkbox" id="weak" ${p.weak ? "checked" : ""}><span>${t("onlyUnmastered")}</span></label>
+        <label class="choice"><input type="checkbox" id="strict" ${state.settings.strict ? "checked" : ""}><span>${t("strict")}</span></label>
       </div>
-      <div class="row" style="align-items:center"><button class="btn primary" data-act="start" ${canStart ? "" : "disabled"}>Start: ${p.dir === "ab" ? `${esc(l.langA)} → ${esc(l.langB)}` : p.dir === "ba" ? `${esc(l.langB)} → ${esc(l.langA)}` : "door elkaar"} (${pool.length})</button>
-      ${canStart ? "" : `<span class="hint">${pool.length ? "Meerkeuze heeft minstens 2 woordjes in de lijst nodig." : selCount && p.mode === "learn" ? "Alles in deze hoofdstukken is geleerd. Kies een andere manier om toch te oefenen." : selCount && p.weak ? "Alles beheerst. Zet het filter uit om toch te oefenen." : "Kies een hoofdstuk met woordjes."}</span>`}</div>
+      <div class="row" style="align-items:center"><button class="btn primary" data-act="start" ${canStart ? "" : "disabled"}>${t("startLabel", dirLabel, pool.length)}</button>
+      ${canStart ? "" : `<span class="hint">${pool.length ? t("needTwo") : selCount && p.mode === "learn" ? t("allLearned") : selCount && p.weak ? t("allMastered") : t("pickChapter")}</span>`}</div>
     </section>
 
     <div class="chapters">${chapters}</div>
 
     <form class="sticker panel" id="newch" autocomplete="off">
-      <h2>Nieuw hoofdstuk</h2>
-      <div class="row"><div class="field"><label class="lbl" for="ch-name">Naam</label><input type="text" id="ch-name" placeholder="Hoofdstuk ${l.chapters.length + 1}" value="${esc(draft.chName)}"></div>
-      <button class="btn primary" type="submit">Toevoegen</button></div>
+      <h2>${t("newChapter")}</h2>
+      <div class="row"><div class="field"><label class="lbl" for="ch-name">${t("name")}</label><input type="text" id="ch-name" placeholder="${t("chapterN", l.chapters.length + 1)}" value="${esc(draft.chName)}"></div>
+      <button class="btn primary" type="submit">${t("add")}</button></div>
     </form>
 
     <section class="sticker panel">
-      <h2>Lijst beheren</h2>
+      <h2>${t("manageList")}</h2>
       <div class="row">
-        <div class="field" style="flex-basis:100%"><label class="lbl" for="ln">Naam</label><input type="text" id="ln" value="${esc(l.name)}"></div>
-        <div class="field"><label class="lbl" for="la">Taal 1</label><input type="text" id="la" value="${esc(l.langA)}"></div>
-        <div class="field"><label class="lbl" for="lb">Taal 2</label><input type="text" id="lb" value="${esc(l.langB)}"></div>
+        <div class="field" style="flex-basis:100%"><label class="lbl" for="ln">${t("name")}</label><input type="text" id="ln" value="${esc(l.name)}"></div>
+        <div class="field"><label class="lbl" for="la">${t("language1")}</label><input type="text" id="la" value="${esc(l.langA)}"></div>
+        <div class="field"><label class="lbl" for="lb">${t("language2")}</label><input type="text" id="lb" value="${esc(l.langB)}"></div>
       </div>
-      <div><h4 class="subh">Delen</h4>
-        <p class="hint">Stuur deze lijst naar een klasgenoot. Alleen de woordjes gaan mee, niet je scores.</p>
-        <div class="row" style="align-items:center;margin-top:8px"><button class="btn small" data-act="sharelink">${navigator.share ? "Deel link…" : "Kopieer link"}</button><button class="btn small" data-act="sharesave">Bestand opslaan</button></div>
+      <div><h4 class="subh">${t("shareTitle")}</h4>
+        <p class="hint">${t("shareText")}</p>
+        <div class="row" style="align-items:center;margin-top:8px"><button class="btn small" data-act="sharelink">${navigator.share ? t("shareLinkNative") : t("copyLink")}</button><button class="btn small" data-act="sharesave">${t("saveFile")}</button></div>
         ${shareMsg ? `<div class="hint" role="status" style="margin-top:8px">${esc(shareMsg)}</div>` : ""}
-        ${shareUrl ? `<input type="text" id="shareurl" readonly value="${esc(shareUrl)}" aria-label="Link naar deze lijst" style="margin-top:8px">` : ""}</div>
-      <div>${view.confirm === "list" ? `<span style="margin-right:10px;font-weight:600">Weet je het zeker?</span><button class="btn primary small" data-act="dellist">Ja, verwijder alles</button> <button class="btn small" data-act="cancelconf">Nee</button>` : `<button class="btn small" data-act="askdellist">Lijst verwijderen</button>`}</div>
+        ${shareUrl ? `<input type="text" id="shareurl" readonly value="${esc(shareUrl)}" aria-label="${t("linkAria")}" style="margin-top:8px">` : ""}</div>
+      <div>${view.confirm === "list" ? `<span style="margin-right:10px;font-weight:600">${t("sure")}</span><button class="btn primary small" data-act="dellist">${t("yesDeleteAll")}</button> <button class="btn small" data-act="cancelconf">${t("no")}</button>` : `<button class="btn small" data-act="askdellist">${t("deleteList")}</button>`}</div>
     </section>`);
 }
 
@@ -573,7 +593,7 @@ function beginItem() {
   s.hints = 0; s.spellShown = true; s.answer = ""; s.picked = -1; s.optsItem = null; s.flipped = false;
   s.kind = kindOf(s, it);
   s.free = s.mode === "learn" && (it.w.box || 0) === 1 ? 1 : 0;
-  s.stage = stageLabel(it.w.box);
+  s.stage = Math.min(it.w.box || 0, 2);
 }
 function startSession(items, listId, modeOverride) {
   const l = getList(listId); if (!l) return;
@@ -638,66 +658,66 @@ function renderSession() {
   const it = s.queue[s.idx], kind = s.kind, fb = s.fb, learn = s.mode === "learn";
   const done = learn ? learnedCount(s) : s.idx, tot = learn ? s.learnWords.size : s.queue.length, pct = Math.round((done / tot) * 100);
   const hud = `<div class="hud">
-    <button class="btn small" data-act="stop">Stoppen</button>
+    <button class="btn small" data-act="stop">${t("stop")}</button>
     <div class="bar green" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div>
-    <span class="pill">${learn ? `Geleerd ${done}/${tot}` : `${s.idx + 1}/${s.queue.length}`}</span>
+    <span class="pill">${learn ? t("learnedOf", done, tot) : `${s.idx + 1}/${s.queue.length}`}</span>
     ${s.combo >= 3 ? `<span class="pill combo" id="combo">${FLAME}x${s.combo}</span>` : ""}
     <span class="pill">+${s.xp} XP</span></div>`;
   if (kind === "cards") {
     return shell(`${hud}
-      <div class="flip"><button class="flipbtn" data-act="flip" aria-label="Draai het kaartje om">
+      <div class="flip"><button class="flipbtn" data-act="flip" aria-label="${t("flipAria")}">
         <div class="flipinner ${s.flipped ? "on" : ""}">
-          <div class="face front sticker"><div class="lbl">${esc(it.from)}</div><div class="word">${esc(it.q)}</div><div class="lbl">Tik om te draaien</div></div>
+          <div class="face front sticker"><div class="lbl">${esc(it.from)}</div><div class="word">${esc(it.q)}</div><div class="lbl">${t("tapFlip")}</div></div>
           <div class="face back sticker"><div class="lbl">${esc(it.to)}</div><div class="word">${esc(it.a)}</div></div>
         </div></button></div>
-      ${s.flipped ? `<div class="cardbtns"><button class="btn" data-act="cardwrong">Nog oefenen</button><button class="btn good" data-act="cardright">Wist ik</button></div><p class="hint" style="text-align:center">Toetsen: ← nog oefenen, → wist ik</p>` : `<p class="hint" style="text-align:center">Toets: spatie om te draaien</p>`}`);
+      ${s.flipped ? `<div class="cardbtns"><button class="btn" data-act="cardwrong">${t("keepPractising")}</button><button class="btn good" data-act="cardright">${t("gotIt")}</button></div><p class="hint" style="text-align:center">${t("cardKeys")}</p>` : `<p class="hint" style="text-align:center">${t("spaceFlip")}</p>`}`);
   }
   let fbHtml = "";
   if (fb) {
-    const title = fb.res === "ok" ? "Goed!" : fb.res === "near" ? "Bijna goed, het telt mee" : "Helaas, niet goed";
+    const title = fb.res === "ok" ? t("fbOk") : fb.res === "near" ? t("fbNear") : t("fbBad");
     const mine = s.answer.trim();
     fbHtml = `<div class="sticker feedback ${fb.res}${fb.res === "bad" ? " shake" : ""}"><strong>${title}</strong>
       ${fb.res !== "ok" ? `<div class="correct">${esc(it.a)}</div>` : ""}
-      ${fb.res !== "ok" && mine ? `<div class="mine">${kind === "choice" ? "Jij koos" : "Jij typte"}: ${esc(mine)}</div>` : ""}
+      ${fb.res !== "ok" && mine ? `<div class="mine">${kind === "choice" ? t("youChose") : t("youTyped")}: ${esc(mine)}</div>` : ""}
       ${fb.gain ? `<div class="gain">+${fb.gain} XP</div>` : ""}
-      ${fb.hints && fb.res !== "bad" ? `<div class="mine">${fb.hints} ${fb.hints === 1 ? "hint" : "hints"} gebruikt: minder XP en dit woord gaat er niet op vooruit.</div>` : ""}
-      ${fb.res === "bad" && kind !== "choice" ? `<div><button class="linkbtn" data-act="override">Ik had het eigenlijk goed</button></div>` : ""}</div>`;
+      ${fb.hints && fb.res !== "bad" ? `<div class="mine">${t("hintsUsed", fb.hints)}</div>` : ""}
+      ${fb.res === "bad" && kind !== "choice" ? `<div><button class="linkbtn" data-act="override">${t("actuallyRight")}</button></div>` : ""}</div>`;
   }
-  const next = `<button class="btn primary" data-act="next" id="nextbtn" style="min-height:56px;font-size:18px">Volgende</button>`;
-  const skip = `<div><button class="linkbtn" data-act="skip">Ik weet het niet</button></div>`;
-  const qlabel = `${esc(it.from)} → ${esc(it.to)}${learn ? ` · ${esc(s.stage)}` : ""}`;
-  const input = `<input type="text" id="answer" aria-label="Je antwoord in het ${esc(it.to)}" placeholder="Typ het ${esc(it.to.toLowerCase())}" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(s.answer)}">`;
+  const next = `<button class="btn primary" data-act="next" id="nextbtn" style="min-height:56px;font-size:18px">${t("next")}</button>`;
+  const skip = `<div><button class="linkbtn" data-act="skip">${t("dontKnow")}</button></div>`;
+  const qlabel = `${esc(it.from)} → ${esc(it.to)}${learn ? ` · ${esc(t("stage")[s.stage])}` : ""}`;
+  const input = `<input type="text" id="answer" aria-label="${esc(t("answerAria", it.to))}" placeholder="${esc(t("answerPlaceholder", it.to))}" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(s.answer)}">`;
 
   if (kind === "choice") {
     const o = optsFor(s, it);
-    const opts = o.opts.map((t, i) => {
+    const opts = o.opts.map((x, i) => {
       const cls = fb ? (i === o.correct ? " right" : (i === s.picked ? " wrong" : "")) : "";
-      return `<button class="btn opt${cls}" data-act="choose" data-i="${i}" ${fb ? "disabled" : ""}><span class="optkey">${i + 1}</span><span>${esc(t)}</span></button>`;
+      return `<button class="btn opt${cls}" data-act="choose" data-i="${i}" ${fb ? "disabled" : ""}><span class="optkey">${i + 1}</span><span>${esc(x)}</span></button>`;
     }).join("");
     return shell(`${hud}
       <div class="sticker panel q"><div class="lbl">${qlabel}</div><div class="word">${esc(it.q)}</div></div>
       <div class="options">${opts}</div>
-      ${fb ? fbHtml + next : `<p class="hint" style="text-align:center">Kies een antwoord, of toets 1 tot ${o.opts.length}</p>${skip}`}`);
+      ${fb ? fbHtml + next : `<p class="hint" style="text-align:center">${t("pickAnswer", o.opts.length)}</p>${skip}`}`);
   }
   if (kind === "spell") {
     if (!fb && s.spellShown) {
       return shell(`${hud}
-        <div class="sticker panel q"><div class="lbl">Onthoud de spelling · ${esc(it.to)}</div><div class="word">${esc(it.a)}</div><div class="lbl">${esc(it.q)}</div></div>
-        <button class="btn primary" data-act="spellhide" id="spellhide" style="min-height:56px;font-size:18px">Verberg en typ</button>
-        <p class="hint" style="text-align:center">Kijk goed naar de letters en de accenten.</p>`);
+        <div class="sticker panel q"><div class="lbl">${esc(t("rememberSpelling", it.to))}</div><div class="word">${esc(it.a)}</div><div class="lbl">${esc(it.q)}</div></div>
+        <button class="btn primary" data-act="spellhide" id="spellhide" style="min-height:56px;font-size:18px">${t("hideAndType")}</button>
+        <p class="hint" style="text-align:center">${t("lookCloseSpelling")}</p>`);
     }
     return shell(`${hud}
-      <div class="sticker panel q"><div class="lbl">Typ het ${esc(it.to.toLowerCase())} uit je hoofd</div><div class="word">${esc(it.q)}</div></div>
-      ${fb ? fbHtml + next : `<form class="answerrow" id="answerform" autocomplete="off">${input}<button class="btn primary" type="submit">Check</button></form>
-      <div class="row" style="align-items:center"><button class="linkbtn" data-act="skip">Ik weet het niet</button><button class="btn small" data-act="spelllook">Nog even kijken (−${HINT_COST} XP)</button></div>`}`);
+      <div class="sticker panel q"><div class="lbl">${esc(t("typeFromMemory", it.to))}</div><div class="word">${esc(it.q)}</div></div>
+      ${fb ? fbHtml + next : `<form class="answerrow" id="answerform" autocomplete="off">${input}<button class="btn primary" type="submit">${t("check")}</button></form>
+      <div class="row" style="align-items:center"><button class="linkbtn" data-act="skip">${t("dontKnow")}</button><button class="btn small" data-act="spelllook">${t("lookAgain", HINT_COST)}</button></div>`}`);
   }
   const shown = (s.free || 0) + (s.hints || 0);
-  const hintLine = !fb && shown > 0 ? `<div class="hintline" aria-label="Hint">${esc(hintText(it.a, shown))}</div>` : "";
+  const hintLine = !fb && shown > 0 ? `<div class="hintline" aria-label="${t("hintAria")}">${esc(hintText(it.a, shown))}</div>` : "";
   const canHint = shown < letterCount(it.a) - 1;
   return shell(`${hud}
     <div class="sticker panel q"><div class="lbl">${qlabel}</div><div class="word">${esc(it.q)}</div>${hintLine}</div>
-    ${fb ? fbHtml + next : `<form class="answerrow" id="answerform" autocomplete="off">${input}<button class="btn primary" type="submit">Check</button></form>
-    <div class="row" style="align-items:center"><button class="linkbtn" data-act="skip">Ik weet het niet</button><button class="btn small" data-act="hint" ${canHint ? "" : "disabled"}>Hint (−${HINT_COST} XP)</button></div>`}`);
+    ${fb ? fbHtml + next : `<form class="answerrow" id="answerform" autocomplete="off">${input}<button class="btn primary" type="submit">${t("check")}</button></form>
+    <div class="row" style="align-items:center"><button class="linkbtn" data-act="skip">${t("dontKnow")}</button><button class="btn small" data-act="hint" ${canHint ? "" : "disabled"}>${t("hintBtn", HINT_COST)}</button></div>`}`);
 }
 function renderResults() {
   const s = session, learn = s.mode === "learn", li = levelInfo(), pct = Math.round((s.right / (s.total || 1)) * 100);
@@ -705,28 +725,27 @@ function renderResults() {
   const l2 = getList(s.listId), again = !learn || (l2 && poolItems(l2, prefsFor(l2)).length > 0);
   const big = learn ? `${s.learnWords.size}/${s.learnWords.size}` : `${s.right}/${s.total}`;
   const sub = learn
-    ? `${s.right} van ${s.total} antwoorden goed. ${pct >= 90 ? "Gouden korst!" : pct >= 60 ? "Knap gedaan." : "Nu zit het erin."}`
-    : (pct >= 90 ? "Gouden korst! Top gedaan." : pct >= 60 ? "Knappe ronde." : "Nog even oefenen en het zit erin.");
+    ? t("learnSub", s.right, s.total, pct >= 90 ? t("goldenCrust") : pct >= 60 ? t("wellDone") : t("nowSticks"))
+    : (pct >= 90 ? t("subGreat") : pct >= 60 ? t("subNice") : t("subMore"));
   return shell(`
-    <div class="sticker score">${LOGO}<div class="lbl">${learn ? "Alles geleerd!" : "Klaar!"}</div><div class="big">${big}</div>
+    <div class="sticker score">${LOGO}<div class="lbl">${learn ? t("allLearnedTitle") : t("done")}</div><div class="big">${big}</div>
       <div style="font-weight:700;font-size:18px">${sub}</div>
-      <div class="stats3"><span class="pill">+${s.xp} XP</span><span class="pill">Beste combo x${s.bestCombo}</span><span class="pill fire">${FLAME}${currentStreak()} dagen</span></div></div>
-    <div class="sticker levelcard"><div class="lbl">Level ${li.L} · ${esc(li.title)}</div><div class="bar"><i style="width:${li.pct}%"></i></div><div class="xpline"><span>${li.xp} XP</span><span>nog ${li.next - li.xp} tot level ${li.L + 1}</span></div></div>
-    ${s.missed.length ? `<section class="sticker panel"><h2>${learn ? "Lastig geweest" : "Nog oefenen"}</h2><ul class="misslist">${miss}</ul></section>` : ""}
+      <div class="stats3"><span class="pill">+${s.xp} XP</span><span class="pill">${t("bestCombo")}${s.bestCombo}</span><span class="pill fire">${FLAME}${t("nDays", currentStreak())}</span></div></div>
+    <div class="sticker levelcard"><div class="lbl">${t("levelLine", li.L, esc(li.title))}</div><div class="bar"><i style="width:${li.pct}%"></i></div><div class="xpline"><span>${li.xp} XP</span><span>${t("toNextLevel", li.next - li.xp, li.L + 1)}</span></div></div>
+    ${s.missed.length ? `<section class="sticker panel"><h2>${learn ? t("wasTricky") : t("keepPractising")}</h2><ul class="misslist">${miss}</ul></section>` : ""}
     <div class="row">
-      ${s.missed.length && !learn ? `<button class="btn primary" data-act="retry">Oefen de foute (${s.missed.length})</button>` : ""}
-      ${again ? `<button class="btn ${s.missed.length && !learn ? "" : "primary"}" data-act="again">${learn ? "Verder leren" : "Nog een keer"}</button>` : ""}
-      <button class="btn${again ? "" : " primary"}" data-act="open" data-id="${s.listId}">Terug naar de lijst</button>
+      ${s.missed.length && !learn ? `<button class="btn primary" data-act="retry">${t("practiseWrong", s.missed.length)}</button>` : ""}
+      ${again ? `<button class="btn ${s.missed.length && !learn ? "" : "primary"}" data-act="again">${learn ? t("keepLearning") : t("again")}</button>` : ""}
+      <button class="btn${again ? "" : " primary"}" data-act="open" data-id="${s.listId}">${t("backToList")}</button>
     </div>`);
 }
 
 /* ---------- voortgang ---------- */
-const WEEKDAYS = ["zo", "ma", "di", "wo", "do", "vr", "za"];
 function lastDays(n) {
   const out = [];
   for (let i = n - 1; i >= 0; i--) {
     const d = new Date(); d.setDate(d.getDate() - i); const k = dayKey(d);
-    out.push({ key: k, day: WEEKDAYS[d.getDay()], h: state.history[k] || { answered: 0, correct: 0, xp: 0 } });
+    out.push({ key: k, day: t("weekdays")[d.getDay()], h: state.history[k] || { answered: 0, correct: 0, xp: 0 } });
   }
   return out;
 }
@@ -736,40 +755,40 @@ function renderProgress() {
   const days = lastDays(14), max = Math.max(1, ...days.map(d => d.h.answered));
   const sum = arr => arr.reduce((a, d) => ({ answered: a.answered + d.h.answered, correct: a.correct + d.h.correct, xp: a.xp + d.h.xp }), { answered: 0, correct: 0, xp: 0 });
   const today = days[days.length - 1].h, week = sum(days.slice(-7)), st = state.stats, li = levelInfo();
-  const pc = (c, a) => a ? Math.round((c / a) * 100) + "% goed" : "nog niets";
+  const pc = (c, a) => a ? t("pctRight", Math.round((c / a) * 100)) : t("nothingYet");
   const all = state.lists.flatMap(l => listWords(l)), mastered = all.filter(w => (w.box || 0) >= 3).length;
   const chart = days.map((d, i) => {
     const n = d.h.answered;
-    return `<div class="col${i === days.length - 1 ? " today" : ""}" title="${esc(d.key)}: ${n} antwoorden"><span class="n">${n || ""}</span><i class="barv" style="height:${n ? Math.max(6, Math.round((n / max) * 110)) : 3}px"></i><span class="d">${d.day}</span></div>`;
+    return `<div class="col${i === days.length - 1 ? " today" : ""}" title="${esc(t("nAnswers", d.key, n))}"><span class="n">${n || ""}</span><i class="barv" style="height:${n ? Math.max(6, Math.round((n / max) * 110)) : 3}px"></i><span class="d">${d.day}</span></div>`;
   }).join("");
-  const lists = state.lists.map(l => { const ws = listWords(l); return `<div><div class="xpline"><span>${esc(l.name)}</span><span>${mastery(ws)}% beheerst</span></div><div class="bar slim green"><i style="width:${mastery(ws)}%"></i></div></div>`; }).join("");
+  const lists = state.lists.map(l => { const ws = listWords(l); return `<div><div class="xpline"><span>${esc(l.name)}</span><span>${t("pctMastered", mastery(ws))}</span></div><div class="bar slim green"><i style="width:${mastery(ws)}%"></i></div></div>`; }).join("");
   const hardGroups = state.lists.map(l => ({ l, hard: hardWords(l) })).filter(g => g.hard.length).map(g => `
-      <div><div class="xpline" style="align-items:center"><b>${esc(g.l.name)}</b><button class="btn small" data-act="practicehard" data-id="${g.l.id}">Oefen deze (${g.hard.length})</button></div>
-      <ul class="misslist">${g.hard.slice(0, 5).map(w => `<li><b>${esc(w.a)} → ${esc(w.b)}</b><span>${w.wrong}× fout van ${w.seen || w.wrong}</span></li>`).join("")}${g.hard.length > 5 ? `<li><b>…</b><span>nog ${g.hard.length - 5} woordjes</span></li>` : ""}</ul></div>`).join("");
+      <div><div class="xpline" style="align-items:center"><b>${esc(g.l.name)}</b><button class="btn small" data-act="practicehard" data-id="${g.l.id}">${t("practiseThese", g.hard.length)}</button></div>
+      <ul class="misslist">${g.hard.slice(0, 5).map(w => `<li><b>${esc(w.a)} → ${esc(w.b)}</b><span>${t("wrongOf", w.wrong, w.seen || w.wrong)}</span></li>`).join("")}${g.hard.length > 5 ? `<li><b>…</b><span>${t("nMoreWords", g.hard.length - 5)}</span></li>` : ""}</ul></div>`).join("");
   const stat = (big, label) => `<div class="stat"><b>${big}</b><span>${label}</span></div>`;
   return shell(`
-    <button class="linkbtn backlink" data-act="home">← Alle lijsten</button>
-    <div class="pagehead"><h1>Voortgang</h1><div class="pair">Level ${li.L} · ${esc(li.title)} · ${li.xp} XP</div></div>
+    <button class="linkbtn backlink" data-act="home">${t("allLists")}</button>
+    <div class="pagehead"><h1>${t("progress")}</h1><div class="pair">${t("levelLine", li.L, esc(li.title))} · ${li.xp} XP</div></div>
     <section class="sticker panel">
-      <h2>Laatste 14 dagen</h2>
-      <div class="chart" role="img" aria-label="Aantal antwoorden per dag in de laatste 14 dagen">${chart}</div>
-      <p class="hint">Aantal antwoorden per dag. Vandaag staat rechts, uitgelicht.</p>
+      <h2>${t("last14")}</h2>
+      <div class="chart" role="img" aria-label="${t("chartAria")}">${chart}</div>
+      <p class="hint">${t("chartHint")}</p>
     </section>
     <section class="sticker panel">
-      <h2>In cijfers</h2>
+      <h2>${t("inNumbers")}</h2>
       <div class="statgrid">
-        ${stat(today.answered, `antwoorden vandaag · ${pc(today.correct, today.answered)}`)}
-        ${stat(week.answered, `antwoorden in 7 dagen · ${pc(week.correct, week.answered)}`)}
-        ${stat(currentStreak(), `dagen op rij · beste ${st.best}`)}
-        ${stat(st.answered, `antwoorden totaal · ${pc(st.correct, st.answered)}`)}
-        ${stat(`${mastered}/${all.length}`, "woorden beheerst")}
-        ${stat(li.xp, `XP · level ${li.L}`)}
+        ${stat(today.answered, t("statToday", pc(today.correct, today.answered)))}
+        ${stat(week.answered, t("statWeek", pc(week.correct, week.answered)))}
+        ${stat(currentStreak(), t("statStreak", st.best))}
+        ${stat(st.answered, t("statTotal", pc(st.correct, st.answered)))}
+        ${stat(`${mastered}/${all.length}`, t("statMastered"))}
+        ${stat(li.xp, t("statXp", li.L))}
       </div>
     </section>
-    <section class="sticker panel"><h2>Per lijst</h2>${lists || '<p class="hint">Nog geen lijsten.</p>'}</section>
+    <section class="sticker panel"><h2>${t("perList")}</h2>${lists || `<p class="hint">${t("noListsShort")}</p>`}</section>
     <section class="sticker panel">
-      <h2>Lastige woorden</h2>
-      ${hardGroups || '<p class="hint">Nog geen lastige woorden. Woorden die je twee keer of vaker fout hebt, komen hier te staan.</p>'}
+      <h2>${t("trickyWords")}</h2>
+      ${hardGroups || `<p class="hint">${t("noTricky")}</p>`}
     </section>`);
 }
 
@@ -794,10 +813,11 @@ document.addEventListener("click", e => {
     case "open": session = null; shareMsg = ""; shareUrl = ""; view = { name: "list", id: t.dataset.id || view.id, prefs: view.prefs, open: null }; render(); window.scrollTo(0, 0); break;
     case "look": state.settings.look = state.settings.look === "geel" ? "teal" : "geel"; applyLook(); save(); render(); break;
     case "sound": state.settings.sound = !state.settings.sound; save(); render(); break;
+    case "lang": switchLang(LANG === "nl" ? "en" : "nl"); break;
     case "export": exportBackup(); render(); break;
     case "restore": document.getElementById("restore").click(); break;
     case "cancelrestore": pendingRestore = null; backupMsg = ""; render(); break;
-    case "dorestore": if (pendingRestore) { state = pendingRestore; pendingRestore = null; save(); backupMsg = "Back-up teruggezet."; view = { name: "home" }; render(); } break;
+    case "dorestore": if (pendingRestore) { state = pendingRestore; state.settings.lang = LANG; pendingRestore = null; save(); backupMsg = t("backupRestored"); view = { name: "home" }; render(); } break;
     case "toggle": view.open = view.open === ch ? null : ch; view.confirm = null; render(); break;
     case "start": startSession(poolItems(l, prefsFor(l)), l.id); break;
     case "startch": { const p = prefsFor(l); p.sel = [ch]; startSession(poolItems(l, p), l.id); break; }
@@ -837,7 +857,7 @@ document.addEventListener("click", e => {
     case "sharesave": shareSave(l); render(); break;
     case "sharepaste": {
       const v = (document.getElementById("sharein").value || "").trim();
-      if (!v) { shareMsg = "Plak eerst een link of code."; render(); break; }
+      if (!v) { shareMsg = t("pasteFirst"); render(); break; }
       const m = v.match(/deel=([^\s&]+)/); receiveShare(m ? m[1] : v).then(render); break;
     }
     case "sharefile": document.getElementById("sharefileinput").click(); break;
@@ -864,11 +884,11 @@ document.addEventListener("submit", e => {
   if (f.id === "newlist") {
     const name = document.getElementById("nl-name").value.trim(), a = document.getElementById("nl-a").value.trim(), b = document.getElementById("nl-b").value.trim();
     if (!name || !a || !b) return;
-    const nl = { id: uid(), name, langA: a, langB: b, chapters: [{ id: uid(), name: "Hoofdstuk 1", words: [] }] };
+    const nl = { id: uid(), name, langA: a, langB: b, chapters: [{ id: uid(), name: t("chapterN", 1), words: [] }] };
     state.lists.push(nl); save(); draft.name = ""; draft.langB = "";
     view = { name: "list", id: nl.id, open: nl.chapters[0].id }; render(); window.scrollTo(0, 0);
   } else if (f.id === "newch") {
-    const name = document.getElementById("ch-name").value.trim() || ("Hoofdstuk " + (l.chapters.length + 1));
+    const name = document.getElementById("ch-name").value.trim() || t("chapterN", l.chapters.length + 1);
     const c = { id: uid(), name, words: [] }; l.chapters.push(c);
     if (view.prefs && view.prefs.sel) view.prefs.sel.push(c.id);
     draft.chName = ""; view.open = c.id; save(); render();
