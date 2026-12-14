@@ -69,5 +69,5 @@ Complete woordenlijsten uit schoolboeken staan er niet vooraf in. Die komen uit 
 
 Pas je zelf iets aan, verhoog dan `CACHE_VERSION` bovenin `sw.js` (bijv. `schnitzel-v4`). Anders blijf je de oude versie zien. Een open app laat de nieuwe versie pas zien na één keer verversen.
 
-# ai
+# AI
 dit is gemaakt met claude
