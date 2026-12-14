@@ -68,5 +68,5 @@ Complete word lists from school books are not included. They come from your own 
 
 If you change something yourself, raise `CACHE_VERSION` at the top of `sw.js` (e.g. `schnitzel-v9`). Otherwise you keep seeing the old version. An open app only shows the new version after one refresh. A new file that must work offline also goes in `APP_SHELL` in `sw.js`.
 
-#AI
+# AI
 This is made with claude
