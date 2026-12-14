@@ -86,7 +86,7 @@ function switchLang(to) {
 
 /* Look: "teal" (rustig) of "geel" (stickers). De keuze staat in de instellingen en geldt direct. */
 const LOOKS = {
-  teal: { name: "Teal", light: "#F7F9F9", dark: "#0D1B1B" },
+  teal: { name: "Teal", light: "#5ccbbd", dark: "#0b2a29" },
   geel: { name: "Geel", light: "#ffd84a", dark: "#2a2218" }
 };
 function applyLook() {
