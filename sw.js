@@ -1,10 +1,11 @@
 // Service worker: zorgt dat Schnitzel Learning ook zonder internet opent.
 // Verhoog CACHE_VERSION bij elke wijziging aan de app, dan krijgt iedereen de nieuwe versie.
-const CACHE_VERSION = "schnitzel-v7";
+const CACHE_VERSION = "schnitzel-v9";
 
 const APP_SHELL = [
   "./",
   "./index.html",
+  "./i18n.js",
   "./app.js",
   "./styles.css",
   "./manifest.webmanifest",

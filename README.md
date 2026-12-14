@@ -1,5 +1,7 @@
 # Schnitzel Learning
 
+🇬🇧 English version: [README.en.md](README.en.md)
+
 Woordjes leren met typen, kaartjes, meerkeuze, spelling of Learn, met XP, levels en een dagelijkse streak. Werkt als app: installeerbaar op telefoon, tablet en computer, en ook zonder internet.
 
 ## Als app installeren
@@ -33,6 +35,7 @@ Lokaal proberen kan ook: dubbelklik op `index.html`. Installeren en offline werk
 - **Voortgang** (knop bovenaan): hoeveel je per dag geoefend hebt (laatste 14 dagen), cijfers van vandaag en deze week, hoe goed je elke lijst beheerst en je lastige woorden. Met *Oefen deze* train je alleen de lastige woorden.
 - **Lijsten delen**: zie hieronder.
 - Back-up opslaan en terugzetten, onderaan het beginscherm.
+- **Nederlands en Engels:** wissel met de knop *NL / EN* bovenaan. Nieuwe bezoekers met een niet-Nederlandse browser starten in het Engels, bestaande gebruikers blijven op Nederlands. Je keuze wordt onthouden.
 
 ## Een lijst delen met een klasgenoot
 
@@ -56,6 +59,7 @@ Complete woordenlijsten uit schoolboeken staan er niet vooraf in. Die komen uit 
 
 ## Bestanden
 
+- `i18n.js`: alle teksten in het Nederlands en Engels (een tekst aanpassen? Doe het in beide talen)
 - `index.html`, `app.js`, `styles.css`: de app zelf (alles wordt opgeslagen in de browser op je eigen apparaat)
 - `manifest.webmanifest`: naam, kleuren en iconen voor installatie
 - `sw.js`: service worker, bewaart de app voor offline gebruik
@@ -64,3 +68,6 @@ Complete woordenlijsten uit schoolboeken staan er niet vooraf in. Die komen uit 
 ## Nieuwe versie uitrollen
 
 Pas je zelf iets aan, verhoog dan `CACHE_VERSION` bovenin `sw.js` (bijv. `schnitzel-v4`). Anders blijf je de oude versie zien. Een open app laat de nieuwe versie pas zien na één keer verversen.
+
+# AI
+dit is gemaakt met claude
